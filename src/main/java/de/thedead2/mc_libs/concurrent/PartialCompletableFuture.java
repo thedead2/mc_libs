@@ -125,7 +125,6 @@ public class PartialCompletableFuture<T> {
             V nextInitialValue, Function<V, V> nextClone, BiFunction<V, Throwable, V> nextError) {
 
         CompletableFuture<V> combinedFuture = this.internalFuture.thenCombine(other.internalFuture, (res1, res2) ->
-                // Nutzt den sicheren Wrapper für die Kombination der beiden Teilergebnisse
                 executeSafely(res1, this.cloneStrategy, (iso1) -> combinator.apply(iso1, other.cloneStrategy.apply(res2)), nextInitialValue, nextClone, nextError)
         );
 
@@ -165,17 +164,14 @@ public class PartialCompletableFuture<T> {
     // Lifecycle Methods
     // ==========================================
 
-    public T getOrPartial(boolean cancelIfRunning, Consumer<String> statusLogger) {
+    public T getOrPartial(boolean cancelIfRunning) {
         if (this.internalFuture.isDone()) {
-            statusLogger.accept("Kette ist bereits vollständig abgeschlossen.");
             return this.internalFuture.join();
         }
         if (cancelIfRunning) {
             this.internalFuture.cancel(true);
-            statusLogger.accept("Kette wurde im Hintergrund abgebrochen! Gebe unvollständiges Teilergebnis aus.");
-        } else {
-            statusLogger.accept("Kette läuft noch im Hintergrund. Gebe aktuellen Schnappschuss aus.");
         }
+
         return this.cloneStrategy.apply(this.liveSnapshot.get());
     }
 
@@ -217,27 +213,13 @@ public class PartialCompletableFuture<T> {
 
     public static final class Utils {
 
-        // Privater Konstruktor, da reine Utility-Klasse
         private Utils() {}
 
-        // ==========================================
-        // STRATEGIEN FÜR MAPS (Speziell ConcurrentHashMap)
-        // ==========================================
 
-        /**
-         * Erstellt eine Klon-Strategie für Maps.
-         */
         public static <K, V> Function<Map<K, V>, Map<K, V>> mapClone() {
             return ConcurrentHashMap::new;
         }
 
-        /**
-         * Erstellt eine Fehler-Strategie für Maps.
-         * Fügt im Fehlerfall den Fehler als Eintrag mit einem speziellen Error-Key hinzu.
-         *
-         * @param errorKeyId Der Key (z.B. ein ResourceLocation oder String), unter dem der Fehler gespeichert wird.
-         * @param errorValueMapper Wandelt die Exception-Meldung in den passenden Value-Typ der Map um.
-         */
         public static <K, V> BiFunction<Map<K, V>, Throwable, Map<K, V>> mapError(K errorKeyId, Function<String, V> errorValueMapper) {
             return (map, throwable) -> {
                 Map<K, V> errorMap = new ConcurrentHashMap<>(map);
@@ -247,38 +229,21 @@ public class PartialCompletableFuture<T> {
             };
         }
 
-        // ==========================================
-        // STRATEGIEN FÜR LISTEN
-        // ==========================================
 
-        /**
-         * Erstellt eine Klon-Strategie für Listen (ArrayList).
-         */
         public static <E> Function<List<E>, List<E>> listClone() {
             return ArrayList::new;
         }
 
-        /**
-         * Erstellt eine Fehler-Strategie für Listen, die den Fehler als Element an das Ende der Liste anhängt.
-         *
-         * @param errorElementMapper Wandelt die Exception in den passenden Element-Typ der Liste um.
-         */
         public static <E> BiFunction<List<E>, Throwable, List<E>> listError(Function<String, E> errorElementMapper) {
             return (list, throwable) -> {
                 List<E> errorList = new ArrayList<>(list);
-                String msg = "Pipeline-Fehler: [" + throwable.getClass().getSimpleName() + "] " + throwable.getMessage();
+                String msg = "Pipeline-Error: [" + throwable.getClass().getSimpleName() + "] " + throwable.getMessage();
                 errorList.add(errorElementMapper.apply(msg));
                 return errorList;
             };
         }
 
-        // ==========================================
-        // STRATEGIEN FÜR SETS (Thread-sichere Sets)
-        // ==========================================
 
-        /**
-         * Erstellt eine Klon-Strategie für Sets. Nutzt ein ConcurrentHashMap-backed Set für Thread-Sicherheit.
-         */
         public static <E> Function<Set<E>, Set<E>> setClone() {
             return (set) -> {
                 Set<E> newSet = ConcurrentHashMap.newKeySet();
@@ -287,35 +252,22 @@ public class PartialCompletableFuture<T> {
             };
         }
 
-        /**
-         * Erstellt eine Fehler-Strategie für Sets. Fügt die Fehlermeldung als Element hinzu.
-         */
         @SuppressWarnings("unchecked")
         public static <E> BiFunction<Set<E>, Throwable, Set<E>> setError(Function<String, E> errorElementMapper) {
             return (set, throwable) -> {
                 Set<E> errorSet = (Set<E>) setClone().apply((Set<Object>) set);
-                String msg = "Fehler: " + throwable.getMessage();
+                String msg = "Error: " + throwable.getMessage();
                 errorSet.add(errorElementMapper.apply(msg));
                 return errorSet;
             };
         }
 
-        // ==========================================
-        // STRATEGIEN FÜR STRINGS
-        // ==========================================
-
-        /**
-         * Da Strings in Java unmodifizierbar (immutable) sind, reicht die Identitätsfunktion.
-         */
         public static Function<String, String> stringClone() {
             return (s) -> s;
         }
 
-        /**
-         * Hängt die Fehlermeldung einfach als neue Zeile an den bestehenden String an.
-         */
         public static BiFunction<String, Throwable, String> stringError() {
-            return (str, throwable) -> str + "\n[FEHLER: " + throwable.getMessage() + "]";
+            return (str, throwable) -> str + "\n[Error: " + throwable.getMessage() + "]";
         }
     }
 
