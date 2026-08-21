@@ -2,7 +2,6 @@ package de.thedead2.mc_libs.commands;
 
 import com.google.common.base.Preconditions;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -17,9 +16,7 @@ import java.util.*;
 import java.util.function.Predicate;
 
 public class CommandBuilder {
-    private static final Logger LOGGER = LoggerFactory.getLogger("CommandManager");
-
-    private static final List<LiteralArgumentBuilder<CommandSourceStack>> COMMANDS = new ArrayList<>();
+    private static final Logger LOGGER = LoggerFactory.getLogger(CommandBuilder.class);
 
     private final String commandPath;
     private final Map<String, ArgumentType<?>> arguments = new HashMap<>();
@@ -61,17 +58,15 @@ public class CommandBuilder {
         this.command = (context) -> {
             try {
                 return action.runCommand(context).ordinal();
-            } catch (Throwable throwable) {
+            }
+            catch (Throwable throwable) {
                 LOGGER.error("Error executing the command!", throwable);
                 context.getSource().sendFailure(Component.literal("Error executing the command: " + throwable.getMessage()));
+
                 return CommandResult.FAILURE.ordinal();
             }
         };
         return this;
-    }
-
-    public void buildAndRegister() {
-        COMMANDS.add(this.build());
     }
 
     public LiteralArgumentBuilder<CommandSourceStack> build() {
@@ -83,13 +78,13 @@ public class CommandBuilder {
             throw new IllegalArgumentException("Command path cannot be empty!");
         }
 
-        LiteralArgumentBuilder<CommandSourceStack> rootNode = Commands.literal("ca");
+        LiteralArgumentBuilder<CommandSourceStack> rootNode = Commands.literal(commandParts.getFirst());
 
         if (this.requirement != null) {
             rootNode = rootNode.requires(this.requirement);
         }
 
-        ArgumentBuilder<CommandSourceStack, ?> commandTree = createCommandFromParts(commandParts);
+        ArgumentBuilder<CommandSourceStack, ?> commandTree = createCommandFromParts(commandParts.subList(1, commandParts.size()));
 
         return rootNode.then(commandTree);
     }
@@ -130,9 +125,5 @@ public class CommandBuilder {
         } else {
             return Commands.argument(name, argumentType).suggests(suggestionProvider);
         }
-    }
-
-    public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
-        COMMANDS.forEach(dispatcher::register);
     }
 }

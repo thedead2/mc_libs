@@ -1,6 +1,5 @@
 plugins {
-    id 'java' apply true
-    id 'idea'
+    id 'java'
     id 'maven-publish'
     id "fabric-loom" version "$fabric_loom_version"
 }
