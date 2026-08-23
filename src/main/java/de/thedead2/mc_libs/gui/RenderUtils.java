@@ -8,6 +8,7 @@ import de.thedead2.mc_libs.gui.misc.GradientColor;
 import de.thedead2.mc_libs.gui.misc.ObjectFit;
 import de.thedead2.mc_libs.gui.textures.TextureInfo;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.util.Mth;
@@ -16,9 +17,13 @@ import org.joml.Quaternionf;
 import org.joml.Vector2d;
 import org.joml.Vector3f;
 
+import java.awt.*;
+import java.text.DecimalFormat;
 import java.util.Arrays;
 
 public class RenderUtils {
+    private static final DecimalFormat DEBUG_FORMAT = new DecimalFormat("0.00 px");
+
     /**
      * Rotates the given {@link Matrix4f} around the given point
      *
@@ -88,46 +93,66 @@ public class RenderUtils {
                 ((colorHolder[2] & 255));
     }
 
-    public static void renderImage(GuiGraphics guiGraphics, TextureInfo textureInfo, Area area, float[] colorShift) {
+    public static void renderImage(GuiGraphics guiGraphics, TextureInfo textureInfo, Area area) {
+        //renderAreaDebug(guiGraphics, area, Color.RED.getRGB(), Color.GREEN.getRGB());
+        //renderMousePosDebug(guiGraphics);
+
         RenderSystem.enableBlend();
         RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
         RenderSystem.setShaderTexture(0, textureInfo.getTextureLocation());
 
-        final ObjectFit objectFit = textureInfo.getObjectFit();
-        float uMin = objectFit.getUMin(textureInfo, area); //start-percent of the width of the original image
-        float vMin = objectFit.getVMin(textureInfo, area); //start-percent of the height of the original image
-        float uMax = objectFit.getUMax(textureInfo, area); //end-percent of the width of the original image --> percent of how much of the specified width of the area to render in should be filled with the image
-        float vMax = objectFit.getVMax(textureInfo, area); //end-percent of the height of the original image
-
-        float xMin = area.getInnerX();
-        float yMin = area.getInnerY();
-        float xMax = area.getInnerXMax();
-        float yMax = area.getInnerYMax();
+        ObjectFit.RenderBounds bounds = textureInfo.getObjectFit().getBounds(textureInfo, area);
         float zPos = area.getZ();
-
-        if (objectFit == ObjectFit.CONTAIN) {
-            xMin = xMin - area.getInnerWidth() * uMin; //Mth.clamp(, 0, area.getInnerWidth() / 2);
-            yMin = yMin - area.getInnerHeight() * vMin; //Mth.clamp(, 0, area.getInnerHeight() / 2);
-            xMax = xMax - Mth.clamp(area.getInnerWidth() * (uMax - 1), 0, area.getInnerWidth() / 2);
-            yMax = yMax - Mth.clamp(area.getInnerHeight() * (vMax - 1), 0, area.getInnerHeight() / 2);
-
-            uMin = textureInfo.getUMin();
-            uMax = 1;
-            vMin = textureInfo.getVMin();
-            vMax = 1;
-        }
+        float[] colorShift = textureInfo.getColorShift();
 
         Matrix4f matrix = guiGraphics.pose().last().pose();
         BufferBuilder bufferbuilder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
 
-        bufferbuilder.addVertex(matrix, xMin, yMax, zPos).setColor(colorShift[0], colorShift[1], colorShift[2], colorShift[3]).setUv(uMin, vMax);
-        bufferbuilder.addVertex(matrix, xMax, yMax, zPos).setColor(colorShift[0], colorShift[1], colorShift[2], colorShift[3]).setUv(uMax, vMax);
-        bufferbuilder.addVertex(matrix, xMax, yMin, zPos).setColor(colorShift[0], colorShift[1], colorShift[2], colorShift[3]).setUv(uMax, vMin);
-        bufferbuilder.addVertex(matrix, xMin, yMin, zPos).setColor(colorShift[0], colorShift[1], colorShift[2], colorShift[3]).setUv(uMin, vMin);
+        bufferbuilder.addVertex(matrix, bounds.xMin(), bounds.yMax(), zPos).setColor(colorShift[0], colorShift[1], colorShift[2], colorShift[3]).setUv(bounds.uMin(), bounds.vMax());
+        bufferbuilder.addVertex(matrix, bounds.xMax(), bounds.yMax(), zPos).setColor(colorShift[0], colorShift[1], colorShift[2], colorShift[3]).setUv(bounds.uMax(), bounds.vMax());
+        bufferbuilder.addVertex(matrix, bounds.xMax(), bounds.yMin(), zPos).setColor(colorShift[0], colorShift[1], colorShift[2], colorShift[3]).setUv(bounds.uMax(), bounds.vMin());
+        bufferbuilder.addVertex(matrix, bounds.xMin(), bounds.yMin(), zPos).setColor(colorShift[0], colorShift[1], colorShift[2], colorShift[3]).setUv(bounds.uMin(), bounds.vMin());
 
         BufferUploader.drawWithShader(bufferbuilder.buildOrThrow());
 
         RenderSystem.disableBlend();
+    }
+
+    public static void renderMousePosDebug(GuiGraphics guiGraphics) {
+        Vector2d mousePos = getMousePos();
+
+        renderCrossDebug(guiGraphics, (float) (mousePos.x), (float) (mousePos.y), 9999, 6, Color.BLUE.getRGB());
+    }
+
+    public static void renderAreaDebug(GuiGraphics guiGraphics, Area area, int outerColor, int innerColor) {
+        renderSquareOutlineDebug(guiGraphics, area.getX(), area.getXMax(), area.getY(), area.getYMax(), area.getZ(), outerColor);
+        renderSquareOutlineDebug(guiGraphics, area.getInnerX(), area.getInnerXMax(), area.getInnerY(), area.getInnerYMax(), area.getZ(), innerColor);
+    }
+
+    public static void renderSquareOutlineDebug(GuiGraphics guiGraphics, float xMin, float xMax, float yMin, float yMax, float zPos, int color) {
+        renderSquareOutline(guiGraphics, xMin, xMax, yMin, yMax, zPos, color);
+
+        float height = yMax - yMin;
+        float width = xMax - xMin;
+        Font font = Minecraft.getInstance().font;
+        double scale = Minecraft.getInstance().getWindow().getGuiScale();
+        guiGraphics.drawCenteredString(font, DEBUG_FORMAT.format(width * scale), (int) (xMin + (width / 2)), (int) (yMin - font.lineHeight - 1), color);
+        guiGraphics.drawCenteredString(font, DEBUG_FORMAT.format(height * scale), (int) (xMax + (float) font.width(DEBUG_FORMAT.format(height * scale)) / 2), (int) (yMin + ((height - (float) (font.lineHeight)) / 2)), color);
+    }
+
+    public static void renderCross(GuiGraphics guiGraphics, float xPos, float yPos, float zPos, float width, int color) {
+        horizontalLine(guiGraphics, xPos - width / 2, xPos + width / 2, yPos, zPos, 1, color);
+        verticalLine(guiGraphics, xPos, yPos - width / 2, yPos + width / 2, zPos, 1, color);
+    }
+
+    public static void renderCrossDebug(GuiGraphics guiGraphics, float xPos, float yPos, float zPos, float width, int color) {
+        renderCross(guiGraphics, xPos, yPos, zPos, width, color);
+
+        Font font = Minecraft.getInstance().font;
+        double scale = Minecraft.getInstance().getWindow().getGuiScale();
+
+        String text = "x: " + DEBUG_FORMAT.format(xPos * scale) + ", y: " + DEBUG_FORMAT.format(yPos * scale);
+        guiGraphics.drawCenteredString(font, text, (int) xPos, (int) (yPos + 2), color);
     }
 
     public static void linearGradient(GuiGraphics guiGraphics, float xMin, float xMax, float yMin, float yMax, float zPos, float degrees, GradientColor... colors) {
@@ -368,27 +393,27 @@ public class RenderUtils {
         return Math.max(Math.round(alphaPercent * 255), 4) << 24 | color & 0xFFFFFF; //TODO: Find out why the alpha of the color stays by one when under 4???
     }
 
-    public static void horizontalLine(PoseStack poseStack, float xMin, float xMax, float yPos, float zPos, float lineWidth, int color) {
+    public static void horizontalLine(GuiGraphics guiGraphics, float xMin, float xMax, float yPos, float zPos, float lineWidth, int color) {
         if (xMax < xMin) {
             float i = xMin;
             xMin = xMax;
             xMax = i;
         }
 
-        fill(poseStack, xMin, xMax, yPos - lineWidth / 2, yPos + lineWidth / 2, zPos, color);
+        fill(guiGraphics, xMin, xMax, yPos - lineWidth / 2, yPos + lineWidth / 2, zPos, color);
     }
 
-    public static void verticalLine(PoseStack poseStack, float xPos, float yMin, float yMax, float zPos, float lineWidth, int color) {
+    public static void verticalLine(GuiGraphics guiGraphics, float xPos, float yMin, float yMax, float zPos, float lineWidth, int color) {
         if (yMax < yMin) {
             float i = yMin;
             yMin = yMax;
             yMax = i;
         }
 
-        fill(poseStack, xPos - lineWidth / 2, xPos + lineWidth / 2, yMin, yMax, zPos, color);
+        fill(guiGraphics, xPos - lineWidth / 2, xPos + lineWidth / 2, yMin, yMax, zPos, color);
     }
 
-    public static void fill(PoseStack poseStack, float xMin, float xMax, float yMin, float yMax, float z, int color) {
+    public static void fill(GuiGraphics guiGraphics, float xMin, float xMax, float yMin, float yMax, float z, int color) {
         if (xMin < xMax) {
             float i = xMin;
             xMin = xMax;
@@ -411,21 +436,21 @@ public class RenderUtils {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
         BufferBuilder bufferbuilder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        _fillColor(poseStack.last().pose(), bufferbuilder, xMin, xMax, yMin, yMax, z, red, green, blue, alpha);
+        _fillColor(guiGraphics.pose().last().pose(), bufferbuilder, xMin, xMax, yMin, yMax, z, red, green, blue, alpha);
         BufferUploader.drawWithShader(bufferbuilder.buildOrThrow());
 
         RenderSystem.disableBlend();
     }
 
-    public static void renderArea(PoseStack poseStack, Area area, int outerColor, int innerColor) {
-        renderSquareOutline(poseStack, area.getX(), area.getXMax(), area.getY(), area.getYMax(), area.getZ(), outerColor);
-        renderSquareOutline(poseStack, area.getInnerX(), area.getInnerXMax(), area.getInnerY(), area.getInnerYMax(), area.getZ(), innerColor);
+    public static void renderArea(GuiGraphics guiGraphics, Area area, int outerColor, int innerColor) {
+        renderSquareOutline(guiGraphics, area.getX(), area.getXMax(), area.getY(), area.getYMax(), area.getZ(), outerColor);
+        renderSquareOutline(guiGraphics, area.getInnerX(), area.getInnerXMax(), area.getInnerY(), area.getInnerYMax(), area.getZ(), innerColor);
     }
 
-    public static void renderSquareOutline(PoseStack poseStack, float xMin, float xMax, float yMin, float yMax, float zPos, int color) {
-        horizontalLine(poseStack, xMin, xMax, yMin, zPos, 1, color);
-        horizontalLine(poseStack, xMin, xMax, yMax, zPos, 1, color);
-        verticalLine(poseStack, xMin, yMin, yMax, zPos, 1, color);
-        verticalLine(poseStack, xMax, yMin, yMax, zPos, 1, color);
+    public static void renderSquareOutline(GuiGraphics guiGraphics, float xMin, float xMax, float yMin, float yMax, float zPos, int color) {
+        horizontalLine(guiGraphics, xMin, xMax, yMin, zPos, 1, color);
+        horizontalLine(guiGraphics, xMin, xMax, yMax, zPos, 1, color);
+        verticalLine(guiGraphics, xMin, yMin, yMax, zPos, 1, color);
+        verticalLine(guiGraphics, xMax, yMin, yMax, zPos, 1, color);
     }
 }
