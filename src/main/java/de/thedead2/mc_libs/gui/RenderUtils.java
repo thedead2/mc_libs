@@ -94,9 +94,6 @@ public class RenderUtils {
     }
 
     public static void renderImage(GuiGraphics guiGraphics, TextureInfo textureInfo, Area area) {
-        //renderAreaDebug(guiGraphics, area, Color.RED.getRGB(), Color.GREEN.getRGB());
-        //renderMousePosDebug(guiGraphics);
-
         RenderSystem.enableBlend();
         RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
         RenderSystem.setShaderTexture(0, textureInfo.getTextureLocation());
@@ -155,9 +152,15 @@ public class RenderUtils {
         guiGraphics.drawCenteredString(font, text, (int) xPos, (int) (yPos + 2), color);
     }
 
+    private static void renderGUIDebug(GuiGraphics guiGraphics, Area area) {
+        renderAreaDebug(guiGraphics, area, Color.RED.getRGB(), Color.GREEN.getRGB());
+        renderMousePosDebug(guiGraphics);
+    }
+
     public static void linearGradient(GuiGraphics guiGraphics, float xMin, float xMax, float yMin, float yMax, float zPos, float degrees, GradientColor... colors) {
+        if (colors == null || colors.length == 0) throw new IllegalArgumentException("Colors must not be null or empty");
+
         guiGraphics.pose().pushPose();
-        //guiGraphics.enableScissor(Math.round(xMin), Math.round(yMin), Math.round(xMax), Math.round(yMax));
         Arrays.sort(colors);
 
         float height = yMax - yMin;
@@ -179,7 +182,6 @@ public class RenderUtils {
         BufferUploader.drawWithShader(bufferbuilder.buildOrThrow());
 
         RenderSystem.disableBlend();
-        //RenderSystem.disableScissor();
         guiGraphics.pose().popPose();
     }
 
@@ -227,24 +229,33 @@ public class RenderUtils {
     }
 
     private static void fillLinearGradient(Matrix4f matrix, VertexConsumer builder, float xMin, float xMax, float yMin, float yMax, float zPos, float height, GradientColor... colors) {
-        GradientColor first = colors[0];
-
-        _fillColor(matrix, builder, xMin, xMax, yMin, yMin + first.stopPercent() * height, zPos, first.red(), first.green(), first.blue(), first.alpha());
-
-        for (int i = 0; i < colors.length; i++) {
-            GradientColor colorA = colors[i];
-            GradientColor colorB = (i + 1) < colors.length ? colors[i + 1] : null;
-            float aYPos = yMin + colorA.stopPercent() * height;
-            float bYPos = colorB == null ? yMax : yMin + colorB.stopPercent() * height;
-
-            if (colorB != null) {
-                _fillGradient(matrix, builder, xMin, xMax, aYPos, bYPos, zPos, colorA.red(), colorA.green(), colorA.blue(), colorA.alpha(), colorB.red(), colorB.green(), colorB.blue(), colorB.alpha());
-            }
+        if (colors.length == 1) {
+            GradientColor c = colors[0];
+            _fillColor(matrix, builder, xMin, xMax, yMin, yMax, zPos, c.toARGB());
+            return;
         }
 
-        GradientColor last = colors[colors.length - 1];
 
-        _fillColor(matrix, builder, xMin, xMax, yMin + last.stopPercent() * height, yMax, zPos, last.red(), last.green(), last.blue(), last.alpha());
+        GradientColor first = colors[0];
+        if (first.stopPercent() > 0.0f) {
+            _fillColor(matrix, builder, xMin, xMax, yMin, yMin + first.stopPercent() * height, zPos, first.toARGB());
+        }
+
+
+        for (int i = 0; i < colors.length - 1; i++) {
+            GradientColor colorA = colors[i];
+            GradientColor colorB = colors[i + 1];
+            float aYPos = yMin + colorA.stopPercent() * height;
+            float bYPos = yMin + colorB.stopPercent() * height;
+
+            _fillGradient(matrix, builder, xMin, xMax, aYPos, bYPos, zPos, colorA.toARGB(), colorB.toARGB());
+        }
+
+
+        GradientColor last = colors[colors.length - 1];
+        if (last.stopPercent() < 1.0f) {
+            _fillColor(matrix, builder, xMin, xMax, yMin + last.stopPercent() * height, yMax, zPos, last.toARGB());
+        }
     }
 
     /**
@@ -281,15 +292,15 @@ public class RenderUtils {
         poseStack.mulPose(matrix4f);
     }
 
-    private static void _fillColor(Matrix4f matrix, VertexConsumer builder, float xMin, float xMax, float yMin, float yMax, float zPos, int red, int green, int blue, int alpha) {
-        _fillGradient(matrix, builder, xMin, xMax, yMin, yMax, zPos, red, green, blue, alpha, red, green, blue, alpha);
+    private static void _fillColor(Matrix4f matrix, VertexConsumer builder, float xMin, float xMax, float yMin, float yMax, float zPos, int color) {
+        _fillGradient(matrix, builder, xMin, xMax, yMin, yMax, zPos, color, color);
     }
 
-    private static void _fillGradient(Matrix4f matrix, VertexConsumer builder, float xMin, float xMax, float yMin, float yMax, float zPos, int redA, int greenA, int blueA, int alphaA, int redB, int greenB, int blueB, int alphaB) {
-        builder.addVertex(matrix, xMax, yMin, zPos).setColor(redA, greenA, blueA, alphaA);
-        builder.addVertex(matrix, xMin, yMin, zPos).setColor(redA, greenA, blueA, alphaA);
-        builder.addVertex(matrix, xMin, yMax, zPos).setColor(redB, greenB, blueB, alphaB);
-        builder.addVertex(matrix, xMax, yMax, zPos).setColor(redB, greenB, blueB, alphaB);
+    private static void _fillGradient(Matrix4f matrix, VertexConsumer builder, float xMin, float xMax, float yMin, float yMax, float zPos, int colorFrom, int colorTo) {
+        builder.addVertex(matrix, xMin, yMin, zPos).setColor(colorFrom);
+        builder.addVertex(matrix, xMin, yMax, zPos).setColor(colorTo);
+        builder.addVertex(matrix, xMax, yMax, zPos).setColor(colorTo);
+        builder.addVertex(matrix, xMax, yMin, zPos).setColor(colorFrom);
     }
 
     public static void radialGradient(GuiGraphics guiGraphics, float xMin, float xMax, float yMin, float yMax, float zPos, GradientColor... colors) {
@@ -426,17 +437,12 @@ public class RenderUtils {
             yMax = j;
         }
 
-        int alpha = (color >> 24 & 255);
-        int red = (color >> 16 & 255);
-        int green = (color >> 8 & 255);
-        int blue = (color & 255);
-
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
         BufferBuilder bufferbuilder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        _fillColor(guiGraphics.pose().last().pose(), bufferbuilder, xMin, xMax, yMin, yMax, z, red, green, blue, alpha);
+        _fillColor(guiGraphics.pose().last().pose(), bufferbuilder, xMin, xMax, yMin, yMax, z, color);
         BufferUploader.drawWithShader(bufferbuilder.buildOrThrow());
 
         RenderSystem.disableBlend();
