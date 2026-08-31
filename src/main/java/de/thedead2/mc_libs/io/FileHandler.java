@@ -1,7 +1,6 @@
 package de.thedead2.mc_libs.io;
 
 import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
@@ -20,20 +19,18 @@ import java.util.stream.Stream;
 
 
 public class FileHandler {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(FileHandler.class);
     public static final Executor IO_POOL = Executors.newCachedThreadPool();
 
 
-    public static boolean createDirectoryIfNecessary(File directoryIn) {
+    public static boolean createDirectoryIfNecessary(File directoryIn, Logger logger) {
         if (directoryIn.exists()) {
-            LOGGER.debug("Found directory {} at {}", directoryIn.getName(), directoryIn.toPath());
+            logger.debug("Found directory {} at {}", directoryIn.getName(), directoryIn.toPath());
 
             return false;
         }
 
         if (directoryIn.mkdir()) {
-            LOGGER.debug("Created directory: {}", directoryIn.toPath());
+            logger.debug("Created directory: {}", directoryIn.toPath());
 
             return true;
         }
@@ -43,19 +40,19 @@ public class FileHandler {
     }
 
 
-    public static void copyModFilesIfNecessary(Path path, String examplePath, String fileFilter) {
-        if (createDirectoryIfNecessary(path.toFile())) {
+    public static void copyModFilesIfNecessary(Path path, String examplePath, String fileFilter, Logger logger) {
+        if (createDirectoryIfNecessary(path.toFile(), logger)) {
             try {
-                copyModFiles(examplePath, path, fileFilter);
+                copyModFiles(examplePath, path, fileFilter, logger);
             }
             catch (FileCopyException e) {
-                LOGGER.warn("Unable to copy mod files to {}", path, e);
+                logger.warn("Unable to copy mod files to {}", path, e);
             }
         }
     }
 
 
-    private static void copyModFiles(String pathIn, Path pathOut, String filter) throws FileCopyException {
+    private static void copyModFiles(String pathIn, Path pathOut, String filter, Logger logger) throws FileCopyException {
         try {
             URI uri = FileHandler.class.getResource(pathIn).toURI();
 
@@ -72,7 +69,7 @@ public class FileHandler {
                         }
                     });
 
-                    LOGGER.debug("Copied files from directory {} to directory {}", pathIn, pathOut);
+                    logger.debug("Copied files from directory {} to directory {}", pathIn, pathOut);
                 }
             }
         }

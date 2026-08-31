@@ -5,19 +5,16 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.network.chat.Component;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
 public class CommandBuilder {
-    private static final Logger LOGGER = LoggerFactory.getLogger(CommandBuilder.class);
-
     private final String commandPath;
     private final Map<String, ArgumentType<?>> arguments = new HashMap<>();
     private final Map<String, SuggestionProvider<CommandSourceStack>> suggestions = new HashMap<>();
@@ -54,16 +51,13 @@ public class CommandBuilder {
         return this;
     }
 
-    public CommandBuilder withAction(CommandWrapper action) {
+    public CommandBuilder withAction(CommandWrapper action, BiFunction<CommandContext<CommandSourceStack>, Throwable, CommandResult> onFailure) {
         this.command = (context) -> {
             try {
                 return action.runCommand(context).ordinal();
             }
             catch (Throwable throwable) {
-                LOGGER.error("Error executing the command!", throwable);
-                context.getSource().sendFailure(Component.literal("Error executing the command: " + throwable.getMessage()));
-
-                return CommandResult.FAILURE.ordinal();
+                return onFailure.apply(context, throwable).ordinal();
             }
         };
         return this;
