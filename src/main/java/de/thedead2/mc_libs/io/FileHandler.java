@@ -1,5 +1,6 @@
 package de.thedead2.mc_libs.io;
 
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.io.File;
@@ -56,25 +57,38 @@ public class FileHandler {
         try {
             URI uri = FileHandler.class.getResource(pathIn).toURI();
 
-            try (FileSystem ignored = (uri.getScheme().equals("jar") ? FileSystems.newFileSystem(uri, Collections.emptyMap()) : null)) {
-                Path filespath = Paths.get(uri);
+            getFileSystem(uri); // Ensure FileSystem is initialized
 
-                try (Stream<Path> paths = Files.list(filespath)) {
-                    paths.filter(path -> path.toString().endsWith(filter)).forEach(path -> {
-                        try {
-                            writeFile(Files.newInputStream(path), pathOut.resolve(path.getFileName().toString()));
-                        }
-                        catch (IOException e) {
-                            throw new FileCopyException("Failed to copy mod file: " + path, e);
-                        }
-                    });
+            Path filespath = Paths.get(uri);
 
-                    logger.debug("Copied files from directory {} to directory {}", pathIn, pathOut);
-                }
+            try (Stream<Path> paths = Files.list(filespath)) {
+                paths.filter(path -> path.toString().endsWith(filter)).forEach(path -> {
+                    try {
+                        writeFile(Files.newInputStream(path), pathOut.resolve(path.getFileName().toString()));
+                    }
+                    catch (IOException e) {
+                        throw new FileCopyException("Failed to copy mod file: " + path, e);
+                    }
+                });
+
+                logger.debug("Copied files from directory {} to directory {}", pathIn, pathOut);
             }
         }
         catch (NullPointerException | URISyntaxException | IOException e) {
             throw new FileCopyException("Unable to copy mod files to " + pathIn, e);
+        }
+    }
+
+    @Nullable
+    public static FileSystem getFileSystem(URI uri) throws IOException {
+        if(!uri.getScheme().equals("jar"))
+            return null;
+
+        try {
+            return FileSystems.getFileSystem(uri);
+        }
+        catch (FileSystemNotFoundException e) {
+            return FileSystems.newFileSystem(uri, Collections.emptyMap());
         }
     }
 
